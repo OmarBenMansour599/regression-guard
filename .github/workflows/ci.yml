@@ -122,6 +122,44 @@ jobs:
           path: frontend/playwright-report/
           retention-days: 7
 
+  # Container image (Phase 10a, ADR 0009): builds, starts healthy, serves the dashboard,
+  # runs as a non-root user and carries no .env file.
+  container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        run: docker build --pull -t regressionguard:ci .
+      - name: Start and wait until healthy
+        run: |
+          docker run -d --name rg -p 127.0.0.1:8000:8000 --read-only --tmpfs /tmp \
+            --cap-drop ALL --security-opt no-new-privileges:true \
+            -v rg-data:/data regressionguard:ci
+          for i in $(seq 1 30); do
+            status=$(docker inspect -f '{{.State.Health.Status}}' rg)
+            [ "$status" = "healthy" ] && break
+            sleep 2
+          done
+          docker logs rg
+          [ "$(docker inspect -f '{{.State.Health.Status}}' rg)" = "healthy" ]
+      - name: Serves the dashboard and the API
+        run: |
+          curl -fsS http://127.0.0.1:8000/api/health
+          curl -fsS http://127.0.0.1:8000/ | grep -q '<div id="root">'
+          curl -fsS http://127.0.0.1:8000/api/overview | grep -q '"support-email-classifier"'
+          # still refuses foreign host names inside the container
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: evil.example' http://127.0.0.1:8000/api/health)" = "400"
+      - name: Hardening
+        run: |
+          test "$(docker exec rg id -u)" = "10001"
+          ! docker exec rg sh -c 'find / -xdev -name ".env" 2>/dev/null | grep -q .'
+          ! docker exec rg sh -c 'command -v node npm uv'
+      - name: Container logs on failure
+        if: failure()
+        run: docker logs rg || true
+
   # The history database must work on PostgreSQL too (ADR 0005). Locally we only run SQLite:
   # PostgreSQL drivers are compiled libraries that Windows Smart App Control may block.
   postgres:

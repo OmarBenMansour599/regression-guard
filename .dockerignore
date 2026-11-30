@@ -1,0 +1,25 @@
+# Never send these to the Docker build: secrets, local state, build output, tooling.
+**/.env
+**/.env.*
+!**/.env.example
+.git
+.github
+.claude
+.playwright-mcp
+**/__pycache__
+**/*.pyc
+**/node_modules
+backend/.venv
+backend/.regguard
+backend/runs
+backend/reports
+backend/src/regguard/web
+backend/.mypy_cache
+backend/.ruff_cache
+backend/.pytest_cache
+backend/htmlcov
+backend/.coverage
+frontend/test-results
+frontend/playwright-report
+**/*.db
+docs

@@ -1083,7 +1083,11 @@ DASHBOARD_DIR = Path(__file__).resolve().parent.parent / "web"  # built frontend
 def serve(
     port: Annotated[int, typer.Option(min=1024, max=65535, help="Port to listen on.")] = 8000,
     host: Annotated[
-        str, typer.Option(help="127.0.0.1 or localhost (local only until Phase 10).")
+        str,
+        typer.Option(
+            help="127.0.0.1 or localhost. 0.0.0.0 only inside a container "
+            "(REGGUARD_SERVE_BIND_ALL=true), with the port published on 127.0.0.1."
+        ),
     ] = "127.0.0.1",
     static_dir: Annotated[
         Path | None, typer.Option(help="Built dashboard to serve (default: the packaged one).")
@@ -1091,10 +1095,13 @@ def serve(
     config: ConfigOption = Path("regguard.yaml"),
 ) -> None:
     """Start the local, read-only dashboard and its API (needs: uv sync --extra server)."""
-    if host not in LOCAL_HOSTS:
+    settings = load_settings()
+    container_bind = host == "0.0.0.0" and settings.serve_bind_all  # noqa: S104
+    if host not in LOCAL_HOSTS and not container_bind:
         raise _fail(
-            "the dashboard is local only for now: use --host 127.0.0.1 (no login yet; "
-            "it shows email text)",
+            "the dashboard is local only: use --host 127.0.0.1 (no login; it shows email "
+            "text). Inside a container, set REGGUARD_SERVE_BIND_ALL=true and publish the "
+            "port on 127.0.0.1 only (docs/deployment.md)",
             EXIT_CONFIG_ERROR,
         )
     try:
@@ -1106,10 +1113,15 @@ def serve(
             f"the server packages are not installed ({exc.name}): run `uv sync --extra server`",
             EXIT_CONFIG_ERROR,
         ) from exc
-    settings = load_settings()
     cfg = _load_config(config)
     application = create_app(cfg, settings, static_dir=static_dir or DASHBOARD_DIR)
-    typer.echo(f"RegressionGuard dashboard: http://{host}:{port}  (Ctrl+C to stop)")
+    if container_bind:  # the published host port is unknown inside the container
+        typer.echo(
+            f"RegressionGuard dashboard listening on port {port} in the container: open the "
+            f"port you published on your machine, e.g. http://127.0.0.1:{port}"
+        )
+    else:
+        typer.echo(f"RegressionGuard dashboard: http://{host}:{port}  (Ctrl+C to stop)")
     uvicorn.run(application, host=host, port=port, log_level="warning")
 
 
