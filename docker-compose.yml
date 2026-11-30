@@ -1,0 +1,49 @@
+# Full local stack: PostgreSQL + the RegressionGuard dashboard (Phase 10a).
+#   docker compose up --build        then open http://127.0.0.1:8000
+# Needs REGGUARD_LOCAL_PG_PASSWORD in .env (any value: this database never leaves your PC).
+# To use the hosted history database instead, see docs/deployment.md.
+
+services:
+  db:
+    image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+    environment:
+      POSTGRES_USER: regguard
+      POSTGRES_DB: regguard
+      POSTGRES_PASSWORD: ${REGGUARD_LOCAL_PG_PASSWORD:?set REGGUARD_LOCAL_PG_PASSWORD in .env}
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U regguard -d regguard"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    # No `ports:`: the database is reachable only by the dashboard container.
+
+  dashboard:
+    build: .
+    image: regressionguard:local
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      REGGUARD_DATABASE_URL: postgresql+psycopg://regguard:${REGGUARD_LOCAL_PG_PASSWORD}@db:5432/regguard
+    # Create or upgrade the tables, then serve.
+    command:
+      - sh
+      - -c
+      - regguard db upgrade && exec regguard serve --host 0.0.0.0 --port 8000 -c /app/examples/support-email-classifier/regguard.yaml
+    ports:
+      - "127.0.0.1:8000:8000" # your machine only, never the network
+    volumes:
+      - regguard-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+volumes:
+  pg-data:
+  regguard-data:

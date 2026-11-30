@@ -244,7 +244,27 @@ def test_without_a_built_dashboard_the_root_explains(client: TestClient) -> None
 # --- CLI ---------------------------------------------------------------------------------
 
 
+@pytest.mark.usefixtures("isolated_env")
 def test_serve_refuses_non_local_hosts() -> None:
     result = CliRunner().invoke(cli, ["serve", "--host", "0.0.0.0"])  # noqa: S104
     assert result.exit_code == EXIT_CONFIG_ERROR
     assert "local only" in result.output
+    other = CliRunner().invoke(cli, ["serve", "--host", "192.168.1.10"])
+    assert other.exit_code == EXIT_CONFIG_ERROR
+
+
+@pytest.mark.usefixtures("isolated_env")
+def test_bind_all_is_allowed_only_for_0000_with_the_container_setting(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    started: dict[str, object] = {}
+    monkeypatch.setattr("uvicorn.run", lambda app, **kw: started.update(kw))
+    monkeypatch.setenv("REGGUARD_SERVE_BIND_ALL", "true")
+    config = str(EXAMPLE_APP / "regguard.yaml")
+    result = CliRunner().invoke(cli, ["serve", "--host", "0.0.0.0", "-c", config])  # noqa: S104
+    assert result.exit_code == 0, result.output
+    assert started["host"] == "0.0.0.0"  # noqa: S104
+    assert "port you published" in result.output  # does not pretend to know the host port
+    # the setting does not open arbitrary addresses
+    other = CliRunner().invoke(cli, ["serve", "--host", "192.168.1.10", "-c", config])
+    assert other.exit_code == EXIT_CONFIG_ERROR

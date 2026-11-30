@@ -1,0 +1,62 @@
+# RegressionGuard: CLI + read-only dashboard/API in one image (Phase 10a, ADR 0009).
+#   docker build -t regressionguard .
+#   docker run --rm -p 127.0.0.1:8000:8000 -v regguard-data:/data regressionguard
+# Base images are pinned by digest (tag kept for humans); Dependabot proposes updates.
+
+# --- stage 1: build the dashboard (Node is not in the final image) -------------------
+FROM node:24-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530 AS web
+WORKDIR /src/frontend
+COPY frontend/package.json frontend/package-lock.json frontend/.npmrc ./
+RUN npm ci --ignore-scripts --no-audit --no-fund
+COPY frontend/ ./
+# vite.config.ts writes the build to ../backend/src/regguard/web
+RUN npx vite build
+
+# --- stage 2: the Python runtime -------------------------------------------------------
+FROM ghcr.io/astral-sh/uv:0.13.7@sha256:96f40d3904aad8d0bd010539001d36c8e2188b981e1334471a90c4a1d93bb490 AS uv
+
+FROM python:3.14-slim@sha256:22eafb370920ad8b429e0aec3fff433e0669968519f5d60469d83729c138b28b AS runtime
+# uv is mounted only while installing (never copied): a file deleted in a later layer would
+# still weigh 42 MB in the image.
+
+ENV UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy \
+    UV_PYTHON_DOWNLOADS=never \
+    UV_PROJECT_ENVIRONMENT=/opt/venv \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+WORKDIR /app
+# Dependencies first (cached layer), then the project itself.
+COPY backend/pyproject.toml backend/uv.lock ./
+RUN --mount=from=uv,source=/uv,target=/bin/uv \
+    uv sync --locked --no-dev --no-install-project --extra server --extra postgres
+COPY backend/src ./src
+COPY --from=web /src/backend/src/regguard/web ./src/regguard/web
+RUN --mount=from=uv,source=/uv,target=/bin/uv \
+    uv sync --locked --no-dev --no-editable --extra server --extra postgres \
+    && rm -rf /app/src
+
+# The example app (prompts, golden dataset, baselines) the dashboard describes.
+COPY examples /app/examples
+
+# Unprivileged user; all writable state lives in /data (mount a volume there).
+RUN useradd --system --uid 10001 --home-dir /data --create-home regguard
+USER regguard
+WORKDIR /data
+
+ENV PATH="/opt/venv/bin:$PATH" \
+    REGGUARD_RUNS_DIR=/data/runs \
+    REGGUARD_CACHE_DIR=/data/cache \
+    REGGUARD_REPORTS_DIR=/data/reports \
+    REGGUARD_DATABASE_URL=sqlite:////data/regguard.db \
+    REGGUARD_LOG_FORMAT=json \
+    REGGUARD_SERVE_BIND_ALL=true
+
+EXPOSE 8000
+VOLUME ["/data"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+    CMD ["python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4).status == 200 else 1)"]
+
+# Listens on all interfaces *inside* the container; publish it on 127.0.0.1 only.
+CMD ["regguard", "serve", "--host", "0.0.0.0", "--port", "8000", "-c", "/app/examples/support-email-classifier/regguard.yaml"]

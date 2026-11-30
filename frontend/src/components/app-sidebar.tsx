@@ -43,7 +43,7 @@ function HealthDot() {
     : !data
       ? "Connecting…"
       : ok
-        ? `${data.runs} runs recorded`
+        ? `${data.runs} run${data.runs === 1 ? "" : "s"} recorded`
         : "History database unavailable";
   return (
     <div className="flex items-center gap-2 px-2 text-xs text-muted-foreground" role="status">

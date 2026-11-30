@@ -49,6 +49,9 @@ class Settings(BaseSettings):
     # PostgreSQL e.g. postgresql+psycopg://user:pass@host/db (install the `postgres` extra).
     database_url: str = "sqlite:///.regguard/regguard.db"
     record_history: bool = True  # record every run and comparison in the history database
+    # `regguard serve --host 0.0.0.0` is refused unless this is set. Only the container
+    # image sets it, and its port is published on 127.0.0.1 (ADR 0009, docs/deployment.md).
+    serve_bind_all: bool = False
 
     # Logging
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
