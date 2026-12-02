@@ -41,11 +41,13 @@ describe("Runs page", () => {
       "/api/overview": overview,
       "/api/runs": runPage([
         runSummary(),
-        runSummary({ run_id: "r-err", status: "error", verdict: null, metrics: { pass_rate: 1, schema_valid: 1 } }),
+        runSummary({ run_id: "r-err", status: "error", verdict: null, trigger: "schedule", metrics: { pass_rate: 1, schema_valid: 1 } }),
       ]),
     });
     renderAt("/runs", "/runs", <Runs />);
     expect(await screen.findByText("2 runs")).toBeTruthy();
+    expect(screen.getByText("Monitor")).toBeTruthy(); // where each run came from
+    expect(screen.getByText("You")).toBeTruthy();
     const errRow = screen.getByText("r-err").closest("tr") as HTMLElement;
     const struck = within(errRow).getAllByTitle(/Not a quality score/);
     expect(struck).toHaveLength(2); // pass rate and valid format

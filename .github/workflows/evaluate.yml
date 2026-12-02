@@ -104,7 +104,7 @@ jobs:
             echo "::group::Evaluate $prompt"
             code=0
             uv run python -m regguard run -p "$prompt" --baseline "$BASELINE" --cases-from-baseline \
-              "$JUDGE" --max-requests "$MAX_REQUESTS" --report -c "$CONFIG" || code=$?
+              "$JUDGE" --max-requests "$MAX_REQUESTS" --report --trigger ci -c "$CONFIG" || code=$?
             echo "::endgroup::"
             echo "$prompt: exit code $code"
           done

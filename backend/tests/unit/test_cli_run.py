@@ -54,6 +54,22 @@ def test_second_run_uses_cache(config: str) -> None:
     assert "0 api, 12 cached" in result.output
 
 
+def test_run_records_who_started_it(config: str) -> None:
+    """The monitor passes --trigger schedule and the PR gate --trigger ci (dashboard Source)."""
+    from regguard.core.config import load_settings
+    from regguard.storage.file_store import list_runs
+
+    assert (
+        runner.invoke(app, ["run", "-p", "v1", "--trigger", "schedule", "-c", config]).exit_code
+        == 0
+    )
+    assert runner.invoke(app, ["run", "-p", "v1", "-c", config]).exit_code == 0
+    triggers = sorted(r.meta.trigger.value for r in list_runs(load_settings().runs_dir))
+    assert triggers == ["manual", "schedule"]
+    bad = runner.invoke(app, ["run", "-p", "v1", "--trigger", "nightly", "-c", config])
+    assert bad.exit_code != 0
+
+
 def test_budget_refusal(config: str) -> None:
     result = runner.invoke(app, ["run", "-p", "v1", "--max-requests", "3", "-c", config])
     assert result.exit_code == EXIT_CONFIG_ERROR

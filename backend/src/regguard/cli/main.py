@@ -28,6 +28,7 @@ from regguard.core.types import (
     RunStatus,
     Severity,
     ThresholdLevel,
+    Trigger,
     Verdict,
 )
 from regguard.datasets.lint import dataset_stats, lint_dataset
@@ -465,6 +466,10 @@ def run(
             help="Run exactly the baseline's cases (needs --baseline; used by CI).",
         ),
     ] = False,
+    trigger: Annotated[
+        Trigger,
+        typer.Option(help="Who started the run: manual (you), ci (PR gate), schedule (monitor)."),
+    ] = Trigger.MANUAL,
     config: ConfigOption = Path("regguard.yaml"),
 ) -> None:
     """Evaluate a prompt version against the golden dataset and save the result."""
@@ -491,6 +496,7 @@ def run(
             cache_mode=cache,
             max_requests=max_requests,
             judge=judge,
+            trigger=trigger,
         )
         spec = get_app(cfg.app)
         judge_prompt = load_judge_prompt(cfg, spec) if judge else None
