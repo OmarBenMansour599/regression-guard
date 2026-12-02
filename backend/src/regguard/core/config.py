@@ -47,7 +47,8 @@ class Settings(BaseSettings):
     slack_webhook_url: SecretStr | None = None
     # Run history (Phase 6). Local SQLite by default (git-ignored, created on first use);
     # PostgreSQL e.g. postgresql+psycopg://user:pass@host/db (install the `postgres` extra).
-    database_url: str = "sqlite:///.regguard/regguard.db"
+    # May hold a password (hosted Postgres): never shown in reprs or logs.
+    database_url: str = Field(default="sqlite:///.regguard/regguard.db", repr=False)
     record_history: bool = True  # record every run and comparison in the history database
     # `regguard serve --host 0.0.0.0` is refused unless this is set. Only the container
     # image sets it, and its port is published on 127.0.0.1 (ADR 0009, docs/deployment.md).
@@ -56,6 +57,12 @@ class Settings(BaseSettings):
     # Logging
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     log_format: Literal["console", "json"] = "console"
+
+    @field_validator("database_url", mode="before")
+    @classmethod
+    def _strip_url(cls, value: object) -> object:
+        """A pasted connection string often ends with a line break."""
+        return value.strip() if isinstance(value, str) else value
 
     @field_validator("llm_api_key", "slack_webhook_url", mode="before")
     @classmethod

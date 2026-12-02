@@ -13,7 +13,7 @@ from alembic.config import Config
 from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
 from sqlalchemy import Engine, create_engine, event
-from sqlalchemy.engine import make_url
+from sqlalchemy.engine import URL, make_url
 
 from regguard.core.errors import ConfigError
 
@@ -26,11 +26,49 @@ def _enable_sqlite_foreign_keys(dbapi_connection: Any, _record: Any) -> None:
     cursor.close()
 
 
+_LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
+_INSECURE_SSLMODES = {"disable", "allow", "prefer"}  # may fall back to an unencrypted link
+
+
+def database_url(url: str) -> URL:
+    """Accept connection strings as providers give them, and require TLS off this machine.
+
+    - ``postgres://`` / ``postgresql://`` (Neon, Supabase, ...) use the psycopg driver.
+    - A PostgreSQL host other than this machine or a container service name (no dot, e.g.
+      ``db``) must be encrypted: ``sslmode`` defaults to ``require``; weaker modes are refused,
+      so the database password never travels in clear text.
+    """
+    parsed = make_url(url.strip())
+    if parsed.drivername in ("postgres", "postgresql"):
+        parsed = parsed.set(drivername="postgresql+psycopg")
+    if parsed.get_backend_name() == "postgresql":
+        host = parsed.host or ""
+        is_local = host in _LOCAL_HOSTS or "." not in host
+        if not is_local:
+            mode = parsed.query.get("sslmode")
+            if mode is None:
+                parsed = parsed.update_query_dict({"sslmode": "require"})
+            elif mode in _INSECURE_SSLMODES:
+                raise ConfigError(
+                    f"Refusing an unencrypted connection to the database at {host}: "
+                    "use sslmode=require (or verify-full) in REGGUARD_DATABASE_URL"
+                )
+    return parsed
+
+
+# Without it, an unreachable database blocked every run for about 2 minutes on Windows
+# (found when the driver got installed locally). Neon wakes from scale-to-zero in ~1 s.
+CONNECT_TIMEOUT_S = 10
+
+
 def make_engine(url: str) -> Engine:
-    parsed = make_url(url)
+    parsed = database_url(url)
     if parsed.get_backend_name() == "sqlite" and parsed.database not in (None, "", ":memory:"):
         Path(parsed.database).parent.mkdir(parents=True, exist_ok=True)
-    engine = create_engine(url)
+    connect_args: dict[str, Any] = {}
+    if parsed.get_backend_name() == "postgresql" and "connect_timeout" not in parsed.query:
+        connect_args["connect_timeout"] = CONNECT_TIMEOUT_S
+    engine = create_engine(parsed, connect_args=connect_args)
     if engine.dialect.name == "sqlite":
         event.listen(engine, "connect", _enable_sqlite_foreign_keys)
     return engine

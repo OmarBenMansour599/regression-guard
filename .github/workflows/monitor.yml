@@ -1,7 +1,9 @@
 # RegressionGuard daily monitor (Phase 9, ADR 0006).
 # Re-runs the baseline's prompt with fresh calls (no cache), records it in the history
-# database, and checks drift. The history database survives between runs in the Actions
-# cache; if GitHub evicts it, drift simply reports INSUFFICIENT again (safe, never "OK").
+# database, and checks drift.
+# History: the hosted database (secret REGGUARD_DATABASE_URL, Phase 10b) shared with local
+# runs and the dashboard. Without that secret: a SQLite file kept in the Actions cache; if
+# GitHub evicts it, drift simply reports INSUFFICIENT again (safe, never "OK").
 # Slack messages go out only if the REGGUARD_SLACK_WEBHOOK_URL secret is set.
 name: RegressionGuard monitor
 
@@ -43,9 +45,30 @@ jobs:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
 
-      - run: uv sync --locked
+      - run: uv sync --locked --extra postgres
+
+      # An empty REGGUARD_DATABASE_URL would break the CLI: export it only when the secret
+      # exists. GitHub masks the value in logs.
+      - name: History database
+        id: db
+        env:
+          HISTORY_DB_URL: ${{ secrets.REGGUARD_DATABASE_URL }}
+        run: |
+          if [ -n "$HISTORY_DB_URL" ]; then
+            echo "REGGUARD_DATABASE_URL=$HISTORY_DB_URL" >> "$GITHUB_ENV"
+            echo "hosted=true" >> "$GITHUB_OUTPUT"
+            echo "History: hosted database"
+          else
+            echo "hosted=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::No REGGUARD_DATABASE_URL secret: history kept in the Actions cache (docs/deployment.md)."
+          fi
+
+      - name: Upgrade the hosted schema (no-op when current)
+        if: steps.db.outputs.hosted == 'true'
+        run: uv run python -m regguard db upgrade
 
       - name: Restore the history database
+        if: steps.db.outputs.hosted != 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: backend/.regguard
@@ -75,7 +98,7 @@ jobs:
           echo "code=$code" >> "$GITHUB_OUTPUT"
 
       - name: Save the history database
-        if: always()
+        if: always() && steps.db.outputs.hosted != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: backend/.regguard

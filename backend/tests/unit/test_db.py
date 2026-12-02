@@ -21,6 +21,7 @@ from regguard.storage.db.models import Base, CaseResultRow, RunMetricRow
 from regguard.storage.db.repository import HistoryRepository
 from regguard.storage.db.session import (
     current_revision,
+    database_url,
     downgrade,
     head_revision,
     make_engine,
@@ -55,6 +56,68 @@ def repo(engine: Engine) -> HistoryRepository:
 
 
 # --- migrations -----------------------------------------------------------------------------
+
+
+NEON = "postgresql://rg:s3cret@ep-cool-name-123.eu-central-1.aws.neon.tech/regguard"
+
+
+def test_provider_connection_strings_use_psycopg_and_require_tls() -> None:
+    url = database_url(NEON + "?sslmode=require&channel_binding=require\n")  # pasted as is
+    assert url.drivername == "postgresql+psycopg"
+    assert url.query["sslmode"] == "require" and url.query["channel_binding"] == "require"
+    assert database_url("postgres://rg:x@db.example.com/regguard").query["sslmode"] == "require"
+
+
+@pytest.mark.parametrize("mode", ["disable", "allow", "prefer"])
+def test_unencrypted_remote_connections_are_refused(mode: str) -> None:
+    with pytest.raises(ConfigError, match="unencrypted") as info:
+        database_url(f"{NEON}?sslmode={mode}")
+    assert "s3cret" not in str(info.value)  # the password never appears in errors
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "postgresql+psycopg://u:p@127.0.0.1:5433/x",
+        "postgresql+psycopg://u:p@localhost/x",
+        "postgresql+psycopg://u:p@db:5432/regguard",  # docker compose service name
+    ],
+)
+def test_local_postgres_needs_no_tls(url: str) -> None:
+    assert "sslmode" not in database_url(url).query
+
+
+def test_postgres_connections_give_up_quickly(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An unreachable database must not block a run for minutes (was ~130 s on Windows)."""
+    pytest.importorskip("psycopg")
+    import time
+
+    from sqlalchemy.exc import OperationalError
+
+    from regguard.storage.db import session
+
+    assert session.CONNECT_TIMEOUT_S == 10
+    monkeypatch.setattr(session, "CONNECT_TIMEOUT_S", 1)  # same mechanism, faster test
+    engine = make_engine("postgresql+psycopg://u:p@127.0.0.1:1/none")
+    start = time.perf_counter()
+    with pytest.raises(OperationalError):
+        engine.connect()
+    assert time.perf_counter() - start < 8
+    engine.dispose()
+
+
+def test_sqlite_urls_are_untouched() -> None:
+    assert database_url("sqlite:///.regguard/regguard.db").drivername == "sqlite"
+
+
+@pytest.mark.usefixtures("isolated_env")  # never read the real .env
+def test_settings_hide_and_clean_the_database_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    from regguard.core.config import load_settings
+
+    monkeypatch.setenv("REGGUARD_DATABASE_URL", NEON + "\n")
+    settings = load_settings()
+    assert settings.database_url == NEON
+    assert "s3cret" not in repr(settings)
 
 
 def test_migrations_up_down_up(engine: Engine) -> None:

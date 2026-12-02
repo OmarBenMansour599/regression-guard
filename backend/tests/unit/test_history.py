@@ -52,7 +52,8 @@ def test_recording_can_be_disabled(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     "url",
     [
-        "postgresql+psycopg://user:pw@127.0.0.1:1/none",  # driver missing, or nothing listening
+        # driver missing, or nothing listening (1 s timeout keeps the test fast)
+        "postgresql+psycopg://user:pw@127.0.0.1:1/none?connect_timeout=1",
         "nosuchdialect://x",
     ],
 )
