@@ -44,9 +44,33 @@ To run a CLI command against this stack:
 docker compose exec dashboard regguard history list
 ```
 
-## 3. The hosted history database
+## 3. The hosted history database (Neon)
 
-*Phase 10b.* A hosted Postgres (Neon) shared by the daily monitor and your local runs, so the dashboard shows the whole history.
+One history shared by the daily monitor and your local runs, so your local dashboard shows the monitor's runs and drift too. PR gate runs stay throwaway. Neon's free plan is enough: 1 GB (about 30,000 runs) and 100 compute-hours a month. It sleeps after 5 idle minutes and wakes in about a second.
+
+### Set it up (once, about 10 minutes)
+Neon's screens change from time to time; the steps stay the same.
+
+1. **A dedicated role and database.** In your Neon project, open **Roles** and add a role named `regguard`. Then open **Databases** and add a database named `regguard`, owned by `regguard`. RegressionGuard then uses its own account rather than the project owner's.
+2. **Copy the connection string.** Click **Connect**, choose database `regguard` and role `regguard`, and **turn connection pooling off** (RegressionGuard opens short direct connections). Copy the string, which looks like `postgresql://regguard:…@ep-….neon.tech/regguard?sslmode=require&channel_binding=require`.
+   - It contains a password: **never paste it in a chat, an issue or a commit**.
+   - It can be pasted exactly as given. RegressionGuard switches to its driver itself, and refuses any unencrypted connection to a remote database.
+3. **On your PC.** Add it to `.env`: `REGGUARD_DATABASE_URL=<the string>`. Then, from `backend/`:
+   ```powershell
+   uv sync --extra postgres                       # the Postgres driver (works under Smart App Control)
+   uv run python -m regguard db upgrade           # create the tables
+   uv run python -m regguard history import       # copy your existing local runs into it
+   uv run python -m regguard history list         # check
+   ```
+4. **For the daily monitor.** On GitHub: **Settings → Secrets and variables → Actions → New repository secret**, name `REGGUARD_DATABASE_URL`, the same string. Then **Actions → RegressionGuard monitor → Run workflow** once. Its log shows "History: hosted database", and the run appears in your dashboard.
+
+Without the secret, the monitor keeps working with its SQLite file in the Actions cache.
+
+### Good to know
+- **If Neon is unreachable**, a run still completes: recording the history becomes a warning, after a 10-second connection timeout.
+- **Rotating the password.** In Neon, reset the `regguard` role's password, then update `.env` and the GitHub secret. The old password stops working at once.
+- **Backups.** Neon keeps a short restore window on the free plan. The run files in `runs/` and in the monitor's artifacts are the other copy: `history import` can rebuild the database from them.
+- **The dashboard in Docker against Neon:** `docker run --rm -p 127.0.0.1:8000:8000 -e REGGUARD_DATABASE_URL regressionguard` passes the variable from your shell without writing its value in the command.
 
 ## In CI
 
