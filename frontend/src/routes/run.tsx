@@ -19,7 +19,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Segmented } from "@/components/segmented";
-import { dateTime, shortHash, usd } from "@/lib/format";
+import { dateTime, shortHash, sourceLabel, usd } from "@/lib/format";
 import { formatMetric, metricInfo, sortMetrics } from "@/lib/metrics";
 import { cn } from "@/lib/utils";
 
@@ -49,7 +49,7 @@ function Facts({ detail }: { detail: RunDetail }) {
     ["Prompt", <>{m.prompt_version} <span className="font-mono text-xs text-muted-foreground">{shortHash(m.prompt_hash)}</span></>],
     ["Model", <span className="break-all">{m.model}{m.model_override ? " (override)" : ""}</span>],
     ["Dataset", <>{m.dataset_version} <span className="font-mono text-xs text-muted-foreground">{shortHash(m.dataset_hash)}</span></>],
-    ["Started", dateTime(m.started_at)],
+    ["Started", `${dateTime(m.started_at)} · by ${sourceLabel(m.trigger)}`],
     ["Calls", `${e.api_calls} API · ${e.cache_hits} cached · ${e.retries} retries`],
     ["Code", m.git_sha ? <span className="font-mono text-xs">{m.git_sha.slice(0, 12)}</span> : "–"],
   ];

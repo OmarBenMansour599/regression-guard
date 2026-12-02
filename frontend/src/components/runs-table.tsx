@@ -9,7 +9,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { ago, dateTime, pct } from "@/lib/format";
+import { ago, dateTime, pct, sourceLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 /** A run in ERROR scored only the cases that got an answer: never show that as a real score. */
@@ -46,6 +46,7 @@ export function RunsTable({ runs, detailed = false }: { runs: RunSummary[]; deta
           <TableHead>Run</TableHead>
           <TableHead>Prompt</TableHead>
           <TableHead>Status</TableHead>
+          {detailed && <TableHead>Source</TableHead>}
           <TableHead className="text-right">Pass rate</TableHead>
           {detailed && <TableHead className="text-right">Valid format</TableHead>}
           {detailed && <TableHead className="text-right">Calls</TableHead>}
@@ -80,6 +81,11 @@ export function RunsTable({ runs, detailed = false }: { runs: RunSummary[]; deta
             <TableCell>
               <RunStatus status={run.status} />
             </TableCell>
+            {detailed && (
+              <TableCell className="text-xs text-muted-foreground">
+                {sourceLabel(run.trigger)}
+              </TableCell>
+            )}
             <TableCell className="tabular text-right">
               <PassRate run={run} />
             </TableCell>
