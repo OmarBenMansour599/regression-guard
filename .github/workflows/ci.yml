@@ -156,9 +156,49 @@ jobs:
           test "$(docker exec rg id -u)" = "10001"
           ! docker exec rg sh -c 'find / -xdev -name ".env" 2>/dev/null | grep -q .'
           ! docker exec rg sh -c 'command -v node npm uv'
+      # Fails on HIGH/CRITICAL vulnerabilities that have a fix: something can be done today.
+      # Unfixed ones are reported only (failing on them would just teach people to ignore red).
+      - name: Vulnerability scan (Trivy)
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+            aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
+            image --quiet --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
+            regressionguard:ci
       - name: Container logs on failure
         if: failure()
         run: docker logs rg || true
+
+  # Supply chain (Phase 10c): known vulnerabilities in dependencies, secrets in git history.
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # gitleaks scans the whole history
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: "3.14"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+      - name: Python dependencies (pip-audit, exact locked versions)
+        working-directory: backend
+        run: |
+          uv export --locked --no-dev --extra server --extra postgres --no-emit-project \
+            --format requirements-txt -o "$RUNNER_TEMP/requirements.txt"
+          uvx --from pip-audit==2.10.1 pip-audit --requirement "$RUNNER_TEMP/requirements.txt" \
+            --disable-pip --no-deps --progress-spinner off
+      - name: JavaScript dependencies (npm audit)
+        working-directory: frontend
+        run: |
+          npm audit --omit=dev --audit-level=high   # what ships in the dashboard
+          npm audit --audit-level=critical          # build/test tools run on dev machines too
+      - name: Secrets in git history (gitleaks, findings redacted)
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" \
+            ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+            git /repo --redact --no-banner --log-opts="--all"
 
   # The history database must work on PostgreSQL too (ADR 0005). Locally we only run SQLite:
   # PostgreSQL drivers are compiled libraries that Windows Smart App Control may block.

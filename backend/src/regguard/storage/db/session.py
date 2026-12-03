@@ -66,9 +66,15 @@ def make_engine(url: str) -> Engine:
     if parsed.get_backend_name() == "sqlite" and parsed.database not in (None, "", ":memory:"):
         Path(parsed.database).parent.mkdir(parents=True, exist_ok=True)
     connect_args: dict[str, Any] = {}
-    if parsed.get_backend_name() == "postgresql" and "connect_timeout" not in parsed.query:
-        connect_args["connect_timeout"] = CONNECT_TIMEOUT_S
-    engine = create_engine(parsed, connect_args=connect_args)
+    options: dict[str, Any] = {}
+    if parsed.get_backend_name() == "postgresql":
+        if "connect_timeout" not in parsed.query:
+            connect_args["connect_timeout"] = CONNECT_TIMEOUT_S
+        # Neon drops connections when it sleeps (after 5 idle minutes): renew pooled ones
+        # after 4. No pre-ping: it costs a network round trip on every use (113 ms to
+        # us-east-1 from the owner's PC), and recycling already prevents stale connections.
+        options = {"pool_recycle": 240}
+    engine = create_engine(parsed, connect_args=connect_args, **options)
     if engine.dialect.name == "sqlite":
         event.listen(engine, "connect", _enable_sqlite_foreign_keys)
     return engine

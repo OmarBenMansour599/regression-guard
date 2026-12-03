@@ -5,12 +5,16 @@ from datetime import datetime
 from typing import Any, TypeVar
 
 from sqlalchemy import Engine, Select, delete, func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from regguard.core.types import Comparison, RunResult
 from regguard.storage.db.models import CaseResultRow, ComparisonRow, EvalRunRow, RunMetricRow
 
 _T = TypeVar("_T", bound=tuple[Any, ...])
+
+# Lists and trends need headline columns only; the full run JSON (~30 KB each) is loaded
+# when a run is opened. Fetching it for 50 rows from a remote database took about 1 s.
+_HEADLINE_ONLY = defer(EvalRunRow.result_json)
 
 
 @dataclass(frozen=True)
@@ -89,10 +93,13 @@ def _run_rows(result: RunResult) -> tuple[EvalRunRow, list[RunMetricRow], list[C
 
 class HistoryRepository:
     def __init__(self, engine: Engine) -> None:
-        self.engine = engine
+        self.engine = engine  # writes: one transaction each (a run is saved all or nothing)
+        # Reads need no transaction: autocommit saves the BEGIN and ROLLBACK round trips
+        # (2 of ~4 per query to a remote database such as Neon).
+        self._reader = engine.execution_options(isolation_level="AUTOCOMMIT")
 
     def has_run(self, run_id: str) -> bool:
-        with Session(self.engine) as session:
+        with Session(self._reader) as session:
             return session.get(EvalRunRow, run_id) is not None
 
     def save_run(self, result: RunResult) -> bool:
@@ -107,7 +114,7 @@ class HistoryRepository:
         return True
 
     def get_run(self, run_id: str) -> RunResult | None:
-        with Session(self.engine) as session:
+        with Session(self._reader) as session:
             row = session.get(EvalRunRow, run_id)
             return None if row is None else RunResult.model_validate_json(row.result_json)
 
@@ -132,7 +139,7 @@ class HistoryRepository:
             )
 
     def comparisons_for(self, candidate_run_id: str) -> list[Comparison]:
-        with Session(self.engine) as session:
+        with Session(self._reader) as session:
             rows = session.scalars(
                 select(ComparisonRow)
                 .where(ComparisonRow.candidate_run_id == candidate_run_id)
@@ -163,7 +170,7 @@ class HistoryRepository:
             .where(ComparisonRow.candidate_run_id.in_(run_ids))
             .order_by(ComparisonRow.created_at)
         )
-        with Session(self.engine) as session:
+        with Session(self._reader) as session:
             return {run_id: (verdict, name) for run_id, verdict, name in session.execute(query)}
 
     def list_runs(
@@ -176,9 +183,11 @@ class HistoryRepository:
         status: str | None = None,
     ) -> list[RunRecord]:
         """Newest first."""
-        query = self._filtered(select(EvalRunRow), app, prompt_version, status)
+        query = self._filtered(
+            select(EvalRunRow).options(_HEADLINE_ONLY), app, prompt_version, status
+        )
         query = query.order_by(EvalRunRow.started_at.desc()).limit(limit).offset(offset)
-        with Session(self.engine) as session:
+        with Session(self._reader) as session:
             return [_record(r) for r in session.scalars(query)]
 
     def count_matching(
@@ -191,13 +200,13 @@ class HistoryRepository:
         query = self._filtered(
             select(func.count()).select_from(EvalRunRow), app, prompt_version, status
         )
-        with Session(self.engine) as session:
+        with Session(self._reader) as session:
             return session.scalar(query) or 0
 
     def prompt_versions(self, *, app: str) -> list[str]:
         """Prompt versions that have at least one recorded run, sorted."""
         query = select(EvalRunRow.prompt_version).where(EvalRunRow.app == app).distinct()
-        with Session(self.engine) as session:
+        with Session(self._reader) as session:
             return sorted(session.scalars(query))
 
     def metric_values(self, run_ids: list[str], names: list[str]) -> dict[str, dict[str, float]]:
@@ -208,7 +217,7 @@ class HistoryRepository:
             RunMetricRow.run_id.in_(run_ids), RunMetricRow.name.in_(names)
         )
         values: dict[str, dict[str, float]] = {}
-        with Session(self.engine) as session:
+        with Session(self._reader) as session:
             for run_id, name, value in session.execute(query).tuples():
                 values.setdefault(run_id, {})[name] = value
         return values
@@ -224,13 +233,14 @@ class HistoryRepository:
         """The most recent ``limit`` values of a metric, oldest first."""
         query = (
             select(EvalRunRow, RunMetricRow.value)
+            .options(_HEADLINE_ONLY)
             .join(RunMetricRow, RunMetricRow.run_id == EvalRunRow.run_id)
             .where(RunMetricRow.name == metric)
             .order_by(EvalRunRow.started_at.desc())
             .limit(limit)
         )
         query = self._filtered(query, app, prompt_version, None)
-        with Session(self.engine) as session:
+        with Session(self._reader) as session:
             rows = [(_record(run), value) for run, value in session.execute(query).tuples()]
         return list(reversed(rows))
 
@@ -245,13 +255,14 @@ class HistoryRepository:
         """Like ``metric_series`` plus each value's sample size ``n``, oldest first."""
         query = (
             select(EvalRunRow, RunMetricRow.value, RunMetricRow.n)
+            .options(_HEADLINE_ONLY)
             .join(RunMetricRow, RunMetricRow.run_id == EvalRunRow.run_id)
             .where(RunMetricRow.name == metric)
             .order_by(EvalRunRow.started_at.desc())
             .limit(limit)
         )
         query = self._filtered(query, app, prompt_version, None)
-        with Session(self.engine) as session:
+        with Session(self._reader) as session:
             rows = [(_record(run), value, n) for run, value, n in session.execute(query).tuples()]
         return list(reversed(rows))
 
@@ -262,9 +273,9 @@ class HistoryRepository:
             .where(EvalRunRow.app == app)
             .order_by(EvalRunRow.started_at)
         )
-        with Session(self.engine) as session:
+        with Session(self._reader) as session:
             return [RunResult.model_validate_json(j) for j in session.scalars(query)]
 
     def count_runs(self) -> int:
-        with Session(self.engine) as session:
+        with Session(self._reader) as session:
             return session.scalar(select(func.count()).select_from(EvalRunRow)) or 0

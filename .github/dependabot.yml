@@ -1,0 +1,34 @@
+# Dependabot (Phase 10c): weekly update pull requests. Each one goes through CI, the
+# browser and accessibility tests, the container checks and the RegressionGuard gate.
+# Grouped so a week's updates arrive as a few PRs, not dozens.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly, day: monday }
+    groups:
+      actions: { patterns: ["*"] }
+
+  - package-ecosystem: uv
+    directory: /backend
+    schedule: { interval: weekly, day: monday }
+    groups:
+      python: { patterns: ["*"], update-types: [minor, patch] }
+
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule: { interval: weekly, day: monday }
+    groups:
+      npm-minor: { patterns: ["*"], update-types: [minor, patch] }
+    ignore:
+      # TypeScript 6+ breaks openapi-typescript and typescript-eslint (ADR 0007): manual.
+      - dependency-name: typescript
+        update-types: [version-update:semver-major]
+
+  - package-ecosystem: docker # base image digests in the Dockerfile
+    directory: /
+    schedule: { interval: weekly, day: monday }
+
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule: { interval: weekly, day: monday }

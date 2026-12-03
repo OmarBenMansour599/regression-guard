@@ -188,3 +188,33 @@ def test_history_timestamps_survive_the_database(tmp_path: Path) -> None:
         loaded = repo.get_run("r1")
     assert loaded is not None
     assert loaded.meta.started_at == meta.started_at  # full JSON keeps the timezone
+
+
+def test_remote_databases_open_their_pool_once_per_process(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Opening a connection to Neon costs ~2.5 s: the dashboard must not do it per request."""
+    from sqlalchemy import create_engine
+
+    from regguard.services import history_service
+
+    opened: list[str] = []
+
+    def fake_open(url: str, **_: object) -> object:
+        opened.append(url)
+        return create_engine(f"sqlite:///{(tmp_path / 'x.db').as_posix()}")
+
+    monkeypatch.setattr(history_service, "open_history", fake_open)
+    monkeypatch.setattr(history_service, "_SHARED", {})
+    remote = Settings(database_url="postgresql+psycopg://u:p@ep-x.eu-central-1.aws.neon.tech/db")
+    for _ in range(3):
+        with history_service.history(remote):
+            pass
+    assert len(opened) == 1  # one pool, reused
+
+    local = Settings(database_url=f"sqlite:///{(tmp_path / 'local.db').as_posix()}")
+    for _ in range(2):
+        with history_service.history(local):
+            pass
+    assert len(opened) == 3  # SQLite: opened per use (fast, and no file left locked)
+    history_service._dispose_shared()
