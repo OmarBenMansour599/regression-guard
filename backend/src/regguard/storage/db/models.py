@@ -4,20 +4,48 @@ Changing these models requires a new Alembic migration in ``migrations/versions`
 checks that the migrations and these models describe the same schema.
 """
 
-from datetime import datetime
+from datetime import UTC, datetime
 
 from sqlalchemy import (
     Boolean,
     DateTime,
+    Dialect,
     Float,
     ForeignKey,
     Index,
     Integer,
     String,
     Text,
+    TypeDecorator,
     UniqueConstraint,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+
+class UTCDateTime(TypeDecorator[datetime]):
+    """A timestamp that always comes back timezone-aware, in UTC.
+
+    PostgreSQL keeps the offset; SQLite drops it and returns a naive value, which the
+    dashboard then showed in the viewer's local time (one hour off in UTC+1). Values are
+    stored as UTC on both, so a naive value read back is UTC.
+    """
+
+    impl = DateTime(timezone=True)
+    cache_ok = True
+
+    def process_bind_param(self, value: datetime | None, dialect: Dialect) -> datetime | None:
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            raise ValueError("naive datetimes are ambiguous: pass a timezone-aware value")
+        return value.astimezone(UTC)
+
+    def process_result_value(self, value: datetime | None, dialect: Dialect) -> datetime | None:
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            return value.replace(tzinfo=UTC)
+        return value.astimezone(UTC)
 
 
 class Base(DeclarativeBase):
@@ -41,8 +69,8 @@ class EvalRunRow(Base):
     trigger: Mapped[str] = mapped_column(String(20))
     status: Mapped[str] = mapped_column(String(20))
     git_sha: Mapped[str | None] = mapped_column(String(80))
-    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    started_at: Mapped[datetime] = mapped_column(UTCDateTime())
+    finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     n_cases: Mapped[int] = mapped_column(Integer)
     api_calls: Mapped[int] = mapped_column(Integer)
     cache_hits: Mapped[int] = mapped_column(Integer)
@@ -104,7 +132,7 @@ class ComparisonRow(Base):
     baseline_run_id: Mapped[str] = mapped_column(String(64))  # baseline may not be in the DB
     baseline_name: Mapped[str | None] = mapped_column(String(64))
     verdict: Mapped[str] = mapped_column(String(10))
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime())
     comparison_json: Mapped[str] = mapped_column(Text)
 
     __table_args__ = (

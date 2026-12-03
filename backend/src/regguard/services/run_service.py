@@ -216,6 +216,16 @@ def git_sha(cwd: Path) -> str | None:
     return f"{sha}-dirty" if dirty else sha
 
 
+MOCK_REQUESTS_PER_MINUTE = 10_000
+
+
+def requests_per_minute(settings: Settings) -> int:
+    """The rate limit protects a real API quota: the offline mock provider has none."""
+    if settings.llm_provider == "mock":
+        return MOCK_REQUESTS_PER_MINUTE
+    return settings.requests_per_minute
+
+
 async def execute_prepared(
     prepared: PreparedRun,
     provider: LLMProvider,
@@ -226,7 +236,7 @@ async def execute_prepared(
 ) -> RunResult:
     """Run (budget must already be checked), save the result, and return it."""
     # One limiter for both executors: app and judge calls share the same API key and quota.
-    limiter = RateLimiter(settings.requests_per_minute)
+    limiter = RateLimiter(requests_per_minute(settings))
     # Free tiers see bursts of upstream 5xx: stop calling after 3 failed attempts in a row,
     # then give the failed cases one more chance after a minute (real outages 2026-11-20/22/24).
     policy = RetryPolicy(
