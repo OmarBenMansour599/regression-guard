@@ -10,11 +10,13 @@ from regguard.core.errors import DataValidationError, ProviderError
 from regguard.core.types import RunStatus
 from regguard.providers.mock_provider import MockProvider
 from regguard.services.run_service import (
+    MOCK_REQUESTS_PER_MINUTE,
     BudgetExceededError,
     RunOptions,
     check_budget,
     execute_prepared,
     prepare_run,
+    requests_per_minute,
 )
 from regguard.storage.file_store import list_runs, load_run, new_run_id
 from tests.conftest import EXAMPLE_APP
@@ -60,6 +62,14 @@ def test_prepare_counts_calls_and_selects(tmp_path: Path) -> None:
     assert prepared.plan.total_calls == 8
     assert prepared.uncached_calls == 8
     assert prepared.plan.selection.limit == 4
+
+
+def test_only_real_providers_are_rate_limited(tmp_path: Path) -> None:
+    """The quickstart runs the mock: 24 offline calls must not take 90 s at 15 per minute."""
+    real = Settings(llm_provider="openai_compatible", requests_per_minute=15)
+    mock = Settings(llm_provider="mock", requests_per_minute=15)
+    assert requests_per_minute(real) == 15
+    assert requests_per_minute(mock) == MOCK_REQUESTS_PER_MINUTE
 
 
 def test_budget_guard(tmp_path: Path) -> None:

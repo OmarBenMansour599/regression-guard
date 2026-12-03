@@ -6,13 +6,14 @@ container) to run the same tests against PostgreSQL too. That database is wiped.
 
 import os
 from collections.abc import Iterator
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 from alembic.autogenerate import compare_metadata
 from alembic.runtime.migration import MigrationContext
 from sqlalchemy import Engine, inspect, select
+from sqlalchemy.exc import StatementError
 from sqlalchemy.orm import Session
 
 from regguard.core.errors import ConfigError
@@ -198,6 +199,28 @@ def test_list_and_series_are_ordered_and_filtered(repo: HistoryRepository) -> No
     series = repo.metric_series("schema_valid", app="t")
     assert [(r.run_id, v) for r, v in series] == [("r1", 1.0), ("r2", 1.0)]  # oldest first
     assert [r.meta.run_id for r in repo.load_runs(app="t")] == ["r1", "r2"]
+
+
+def test_timestamps_come_back_in_utc(repo: HistoryRepository) -> None:
+    """SQLite drops the offset: the dashboard showed runs one hour off in UTC+1."""
+    plus_one = timezone(timedelta(hours=1))
+    run = run_at("r1", 0)
+    started = datetime(2026, 12, 3, 1, 41, tzinfo=plus_one)  # = 00:41 UTC
+    repo.save_run(
+        run.model_copy(update={"meta": run.meta.model_copy(update={"started_at": started})})
+    )
+
+    (summary,) = repo.list_runs()
+    assert summary.started_at.utcoffset() == timedelta(0)
+    assert summary.started_at == datetime(2026, 12, 3, 0, 41, tzinfo=UTC)
+
+    naive = run_at("r2", 0)
+    with pytest.raises(StatementError, match="naive datetimes are ambiguous"):
+        repo.save_run(
+            naive.model_copy(
+                update={"meta": naive.meta.model_copy(update={"started_at": datetime(2026, 12, 3)})}
+            )
+        )
 
 
 def test_comparison_is_stored_and_replaced(repo: HistoryRepository) -> None:
