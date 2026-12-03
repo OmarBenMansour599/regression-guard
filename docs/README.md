@@ -12,6 +12,7 @@ Start with **[architecture.md](architecture.md)**: what RegressionGuard does and
 | [deployment.md](deployment.md) | run the container image, the compose stack, or the shared history on Neon |
 | [slack-setup.md](slack-setup.md) | receive FAIL, ERROR and drift alerts in Slack |
 | [runbook.md](runbook.md) | fix something that went wrong (symptom → meaning → action) |
+| [demo.md](demo.md) | record the 3-minute demo: a real PR blocked by the gate, step by step |
 | [../SECURITY.md](../SECURITY.md) | report a vulnerability, or see what the project protects and how |
 
 ## Understand the decisions

@@ -53,6 +53,20 @@ def test_v3_is_v1_on_the_paid_model_with_pinned_routing() -> None:
     assert v3.content_hash != v1.content_hash  # routing is part of the fingerprint
 
 
+def test_demo_prompt_is_v3_with_v2_text() -> None:
+    """docs/demo.md: the demo must isolate one change (the shorter text) on the gate's model."""
+    demo = load_prompt(EXAMPLE_APP.parents[1] / "docs" / "demo" / "v4-short.yaml")
+    v2 = load_prompt_version(PROMPTS_DIR, "v2")
+    v3 = load_prompt_version(PROMPTS_DIR, "v3")
+    assert demo.model == v3.model
+    assert (demo.system, demo.user_template, demo.few_shot) == (
+        v2.system,
+        v2.user_template,
+        v2.few_shot,
+    )
+    assert "v4-short" not in discover_prompts(PROMPTS_DIR)  # never a real prompt by accident
+
+
 def test_hash_is_stable_across_loads() -> None:
     a = load_prompt_version(PROMPTS_DIR, "v1")
     b = load_prompt_version(PROMPTS_DIR, "v1")
