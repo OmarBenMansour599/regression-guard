@@ -67,6 +67,10 @@ Neon's screens change from time to time; the steps stay the same.
 Without the secret, the monitor keeps working with its SQLite file in the Actions cache.
 
 ### Good to know
+- **Speed and region.** Every query crosses the network, so the region matters: pick the Neon region closest to you (from North Africa or Europe, `eu-central-1` Frankfurt). Measured from the owner's PC to `us-east-1` (113 ms per round trip), dashboard requests take 0.1 to 0.6 s. Three things keep them that low:
+  - connections are pooled and reused for the whole process (opening one costs about 2.5 s);
+  - read queries skip transactions (autocommit), while writes keep them;
+  - lists never download full run results.
 - **If Neon is unreachable**, a run still completes: recording the history becomes a warning, after a 10-second connection timeout.
 - **Rotating the password.** In Neon, reset the `regguard` role's password, then update `.env` and the GitHub secret. The old password stops working at once.
 - **Backups.** Neon keeps a short restore window on the free plan. The run files in `runs/` and in the monitor's artifacts are the other copy: `history import` can rebuild the database from them.

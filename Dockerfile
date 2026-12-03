@@ -16,8 +16,9 @@ RUN npx vite build
 FROM ghcr.io/astral-sh/uv:0.13.7@sha256:96f40d3904aad8d0bd010539001d36c8e2188b981e1334471a90c4a1d93bb490 AS uv
 
 FROM python:3.14-slim@sha256:22eafb370920ad8b429e0aec3fff433e0669968519f5d60469d83729c138b28b AS runtime
-# uv is mounted only while installing (never copied): a file deleted in a later layer would
-# still weigh 42 MB in the image.
+# uv and its download cache are mounted only while installing (never copied): a file deleted
+# in a later layer would still weigh in the image (42 MB for uv; the cache was left inside
+# until Trivy listed it).
 
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
@@ -30,12 +31,24 @@ WORKDIR /app
 # Dependencies first (cached layer), then the project itself.
 COPY backend/pyproject.toml backend/uv.lock ./
 RUN --mount=from=uv,source=/uv,target=/bin/uv \
+    --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --no-install-project --extra server --extra postgres
 COPY backend/src ./src
 COPY --from=web /src/backend/src/regguard/web ./src/regguard/web
 RUN --mount=from=uv,source=/uv,target=/bin/uv \
+    --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --no-editable --extra server --extra postgres \
     && rm -rf /app/src
+
+# Smaller attack surface (Trivy, Phase 10c):
+# - Debian security updates (e.g. libzstd1); new builds pick up new security fixes.
+# - No pip: uv installed everything, and pip's vendored copies of urllib3, msgpack and
+#   setuptools were the image's only fixable Python findings.
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/* \
+    && python -m pip uninstall -y pip \
+    && rm -rf /usr/local/lib/python3.14/ensurepip
 
 # The example app (prompts, golden dataset, baselines) the dashboard describes.
 COPY examples /app/examples

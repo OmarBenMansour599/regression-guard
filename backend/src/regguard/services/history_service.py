@@ -4,11 +4,15 @@ History is secondary to the result files (ADR 0002/0005): a database problem whi
 recording is reported as a warning and never fails a run.
 """
 
+import atexit
+import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 
 from pydantic import ValidationError
+from sqlalchemy import Engine
+from sqlalchemy.engine import make_url
 from sqlalchemy.exc import SQLAlchemyError
 
 from regguard.core.config import Settings
@@ -29,10 +33,37 @@ HISTORY_ERRORS = (SQLAlchemyError, OSError, ImportError, RegGuardError)
 _RECORD_ERRORS = HISTORY_ERRORS
 
 
+# Remote databases: one engine (connection pool) per URL for the whole process. Opening a
+# connection to Neon costs ~2.5 s (TLS, routing, wake-up, schema check); the dashboard
+# made 3-6 s requests until engines were reused. Local SQLite opens in ~10 ms: per use.
+_SHARED: dict[str, Engine] = {}
+_SHARED_LOCK = threading.Lock()
+
+
+def _shared_engine(url: str) -> Engine:
+    with _SHARED_LOCK:
+        engine = _SHARED.get(url)
+        if engine is None:
+            engine = open_history(url)  # schema checked once per process
+            _SHARED[url] = engine
+        return engine
+
+
+@atexit.register
+def _dispose_shared() -> None:
+    for engine in _SHARED.values():
+        engine.dispose()
+    _SHARED.clear()
+
+
 @contextmanager
 def history(settings: Settings) -> Iterator[HistoryRepository]:
-    """A repository on the up-to-date history database; the engine is closed afterwards."""
-    engine = open_history(settings.database_url)
+    """A repository on the up-to-date history database."""
+    url = settings.database_url
+    if make_url(url).get_backend_name() != "sqlite":
+        yield HistoryRepository(_shared_engine(url))
+        return
+    engine = open_history(url)
     try:
         yield HistoryRepository(engine)
     finally:
