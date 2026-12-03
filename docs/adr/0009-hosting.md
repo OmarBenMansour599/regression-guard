@@ -1,6 +1,10 @@
 # ADR 0009: Hosting: one container image, a hosted history database, a local dashboard
 
-Status: Accepted (2026-11-27). 10a implemented; 10b to 10d follow.
+Status: Accepted (2026-11-27). Implemented 2026-12-03:
+- 10a: container and compose;
+- 10b: Neon history;
+- 10c: scans and Dependabot, plus pooled Neon connections;
+- 10d: `docs/runbook.md` and `SECURITY.md`.
 
 ## Context
 Phase 8 delivered a local dashboard over a local SQLite history. The daily monitor keeps its history in the GitHub Actions cache, which is best-effort and invisible to the dashboard. The technical plan's Phase 10 lists containers, a hosted database, security scans and a login.
