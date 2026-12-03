@@ -1,5 +1,20 @@
 # RegressionGuard — Technical Plan (v0.1, for review)
 
+> **Historical document.** This is the plan written before any code (approved 2026-11-09), kept as it was. The system as built is described in [architecture.md](architecture.md). Later decisions replaced these parts:
+>
+> | The plan said | What was built instead | Why |
+> |---|---|---|
+> | Python 3.11+ | Python 3.12+; 3.14 locally | [ADR 0004](adr/0004-python-version-and-smart-app-control.md) |
+> | LiteLLM as one adapter | One `openai_compatible` adapter (OpenRouter, Groq) | §14.1 below |
+> | `scipy`/`numpy`, bootstrap CIs | Exact McNemar and sign tests in pure Python | [ADR 0003](adr/0003-significance-aware-gating.md) |
+> | Embedding / ROUGE similarity for summaries | Deterministic checks + content-word F1 (informational) + LLM judge (non-gating until calibrated) | No embeddings: their native wheels conflict with Smart App Control |
+> | FastAPI routers and token auth in Phase 6 | History and drift through the CLI in Phase 6; a read-only, local-only API in Phase 8, no auth | [ADR 0005](adr/0005-history-and-drift.md), [ADR 0007](adr/0007-dashboard-stack.md) |
+> | Next.js dashboard | Vite + React SPA served by FastAPI (`regguard serve`) | [ADR 0007](adr/0007-dashboard-stack.md) |
+> | Private repository | Public repository, so rulesets can enforce the gate on GitHub Free | [ADR 0006](adr/0006-ci-gate.md) |
+> | Free-tier models | A paid gate model, pinned to bf16 providers that do not keep data; the judge stays free | [ADR 0008](adr/0008-paid-gate-model.md) |
+> | Deploy on a VM or Fly/Render, rate limiting, audit log | One container image, a local dashboard, a shared history in Neon Postgres | [ADR 0009](adr/0009-hosting.md) |
+> | Login, multi-user | Not built: the dashboard never leaves `127.0.0.1` | [ADR 0009](adr/0009-hosting.md) |
+
 Status: PROPOSED. No code written. Nothing here is binding until approved (see §14, open questions).
 
 ---
