@@ -15,7 +15,7 @@ RUN npx vite build
 # --- stage 2: the Python runtime -------------------------------------------------------
 FROM ghcr.io/astral-sh/uv:0.13.7@sha256:96f40d3904aad8d0bd010539001d36c8e2188b981e1334471a90c4a1d93bb490 AS uv
 
-FROM python:3.14-slim@sha256:22eafb370920ad8b429e0aec3fff433e0669968519f5d60469d83729c138b28b AS runtime
+FROM python:3.14-slim@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 AS runtime
 # uv and its download cache are mounted only while installing (never copied): a file deleted
 # in a later layer would still weigh in the image (42 MB for uv; the cache was left inside
 # until Trivy listed it).
