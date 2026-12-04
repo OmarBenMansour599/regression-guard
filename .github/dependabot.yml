@@ -24,11 +24,28 @@ updates:
       # TypeScript 6+ breaks openapi-typescript and typescript-eslint (ADR 0007): manual.
       - dependency-name: typescript
         update-types: [version-update:semver-major]
+      # Node's types must match the Node version we run (24), not the newest Node.
+      - dependency-name: "@types/node"
+        update-types: [version-update:semver-major]
 
+  # Runtime versions are decisions, not routine updates: patches and digests come
+  # automatically, new versions of Python, Node and PostgreSQL are upgraded on purpose.
   - package-ecosystem: docker # base image digests in the Dockerfile
     directory: /
     schedule: { interval: weekly, day: monday }
+    ignore:
+      # Python: the image must run a version CI tests (3.12 and 3.14, ADR 0004).
+      - dependency-name: python
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      # Node: even-numbered LTS releases only (odd ones are short-lived "Current" releases).
+      - dependency-name: node
+        update-types: [version-update:semver-major]
 
   - package-ecosystem: docker-compose
     directory: /
     schedule: { interval: weekly, day: monday }
+    ignore:
+      # A new PostgreSQL major cannot open an older one's data volume: upgrade on purpose,
+      # together with the CI service (postgres:16) and in step with the hosted database.
+      - dependency-name: postgres
+        update-types: [version-update:semver-major]
