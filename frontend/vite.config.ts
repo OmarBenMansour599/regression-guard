@@ -4,11 +4,14 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 
 // The built app is served by FastAPI (`regguard serve`) from the Python package.
-const outDir = path.resolve(__dirname, "../backend/src/regguard/web");
+// `import.meta.dirname`, not `__dirname`: Vite's native config loader (its future default)
+// does not provide CommonJS globals.
+const here = import.meta.dirname;
+const outDir = path.resolve(here, "../backend/src/regguard/web");
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
-  resolve: { alias: { "@": path.resolve(__dirname, "./src") } },
+  resolve: { alias: { "@": path.resolve(here, "./src") } },
   build: { outDir, emptyOutDir: true },
   server: {
     host: "127.0.0.1",
