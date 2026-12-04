@@ -2,15 +2,12 @@
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, TypeVar
 
 from sqlalchemy import Engine, Select, delete, func, select
 from sqlalchemy.orm import Session, defer
 
 from regguard.core.types import Comparison, RunResult
 from regguard.storage.db.models import CaseResultRow, ComparisonRow, EvalRunRow, RunMetricRow
-
-_T = TypeVar("_T", bound=tuple[Any, ...])
 
 # Lists and trends need headline columns only; the full run JSON (~30 KB each) is loaded
 # when a run is opened. Fetching it for 50 rows from a remote database took about 1 s.
@@ -148,9 +145,10 @@ class HistoryRepository:
             return [Comparison.model_validate_json(r.comparison_json) for r in rows]
 
     @staticmethod
-    def _filtered(
-        query: Select[_T], app: str | None, prompt_version: str | None, status: str | None
-    ) -> Select[_T]:
+    def _filtered[*Ts](
+        query: Select[*Ts], app: str | None, prompt_version: str | None, status: str | None
+    ) -> Select[*Ts]:
+        # SQLAlchemy 2.1 types a select by its columns (Select[EvalRunRow, float]).
         if app is not None:
             query = query.where(EvalRunRow.app == app)
         if prompt_version is not None:
@@ -218,7 +216,7 @@ class HistoryRepository:
         )
         values: dict[str, dict[str, float]] = {}
         with Session(self._reader) as session:
-            for run_id, name, value in session.execute(query).tuples():
+            for run_id, name, value in session.execute(query):
                 values.setdefault(run_id, {})[name] = value
         return values
 
@@ -241,7 +239,7 @@ class HistoryRepository:
         )
         query = self._filtered(query, app, prompt_version, None)
         with Session(self._reader) as session:
-            rows = [(_record(run), value) for run, value in session.execute(query).tuples()]
+            rows = [(_record(run), value) for run, value in session.execute(query)]
         return list(reversed(rows))
 
     def metric_points(
@@ -263,7 +261,7 @@ class HistoryRepository:
         )
         query = self._filtered(query, app, prompt_version, None)
         with Session(self._reader) as session:
-            rows = [(_record(run), value, n) for run, value, n in session.execute(query).tuples()]
+            rows = [(_record(run), value, n) for run, value, n in session.execute(query)]
         return list(reversed(rows))
 
     def load_runs(self, *, app: str) -> list[RunResult]:
