@@ -32,4 +32,5 @@ Start with **[architecture.md](architecture.md)**: what RegressionGuard does and
 ## History
 
 - [technical-plan.md](technical-plan.md): the plan written before any code. Its opening note lists what later changed.
-- [report/](report/): progress reports, phase by phase.
+- [report/project-summary.md](report/project-summary.md): the whole project in a few pages (also as PDF).
+- [report/](report/): progress reports, phase by phase (Markdown, LaTeX and PDF).
